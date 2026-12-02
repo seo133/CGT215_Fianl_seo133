@@ -1,213 +1,207 @@
-﻿#include <iostream>           // 콘솔에 메시지를 출력한다.
-#include <SFML/Graphics.hpp>  // 게임 창, 도형, 글자, 키보드를 사용한다.
-#include <SFPhysics.h>        // 공의 움직임과 충돌을 계산한다.
-#include <vector>             // 선생님 예제에 있는 헤더다.
-#include <SFML/Audio.hpp>     // 효과음을 재생한다.
+﻿#include <iostream>           // Print messages to the console.
+#include <SFML/Graphics.hpp>  // Use the game window, shapes, text, and keyboard.
+#include <SFPhysics.h>        // Handle ball movement and collisions.
+#include <vector>             // Store the sound samples in a vector.
+#include <SFML/Audio.hpp>     // Play sound effects.
 
 using namespace std;
 using namespace sf;
 using namespace sfp;
 
-const float KB_SPEED = 0.35f; // 패들이 1밀리초에 움직이는 거리
-const int TOP = 70;           // 경기장 위쪽 경계
-const int BOTTOM = 530;       // 경기장 아래쪽 경계
-const int NORMAL = 80;        // 평소 패들 길이
-const int LONG = 140;         // 아이템을 먹었을 때 패들 길이
+const float KB_SPEED = 0.35f; // Distance a paddle moves in one millisecond
+const int TOP = 70;           // Top edge of the court
+const int BOTTOM = 530;       // Bottom edge of the court
+const int NORMAL = 80;        // Normal paddle length
+const int LONG = 140;         // Paddle length after collecting a power-up
 
 
-// 사각형의 크기와 중심 위치를 정한다.
+// Set the size and center position of a rectangle.
 void SetBox(PhysicsRectangle& box, float width, float height, float x, float y) {
-    box.setSize(Vector2f(width, height)); // 가로와 세로 길이를 정한다.
-    box.setCenter(Vector2f(x, y));        // 사각형의 중심을 옮긴다.
+    box.setSize(Vector2f(width, height)); // Set the width and height.
+    box.setCenter(Vector2f(x, y));        // Move the center to (x, y).
 }
 
 
-// 선생님의 MoveCrossbow()와 같은 방식으로 패들을 움직인다.
+// Move a paddle the same way MoveCrossbow() works in the class example.
 void MovePaddle(PhysicsRectangle& paddle, int elapsedMS,
     Keyboard::Key upKey, Keyboard::Key downKey) {
-    Vector2f pos = paddle.getCenter();    // 현재 패들 위치를 읽는다.
+    Vector2f pos = paddle.getCenter();    // Read the current paddle position.
 
     if (Keyboard::isKeyPressed(upKey)) {
-        pos.y = pos.y - KB_SPEED * elapsedMS; // 위로 이동한다.
+        pos.y = pos.y - KB_SPEED * elapsedMS; // Move up.
     }
-
     if (Keyboard::isKeyPressed(downKey)) {
-        pos.y = pos.y + KB_SPEED * elapsedMS; // 아래로 이동한다.
+        pos.y = pos.y + KB_SPEED * elapsedMS; // Move down.
     }
-
-    float half = paddle.getSize().y / 2;  // 패들 중심에서 끝까지의 거리다.
+    float half = paddle.getSize().y / 2;  // Distance from the center to either end of the paddle
 
     if (pos.y - half < TOP) {
-        pos.y = TOP + half;               // 패들이 위쪽 벽을 넘지 않게 한다.
+        pos.y = TOP + half;               // Keep the paddle below the top wall.
     }
-
     if (pos.y + half > BOTTOM) {
-        pos.y = BOTTOM - half;            // 패들이 아래쪽 벽을 넘지 않게 한다.
+        pos.y = BOTTOM - half;            // Keep the paddle above the bottom wall.
     }
-
-    paddle.setCenter(pos);                // 계산한 위치를 적용한다.
+    paddle.setCenter(pos);                // Apply the new position.
 }
 
 
-// 공이 패들에 맞았는지 확인하고, 맞은 위치에 따라 돌려보낸다.
+// Return the ball at an angle based on where it hits the paddle.
 void HitPaddle(PhysicsRectangle& ball, PhysicsRectangle& paddle,
     float oldX, int direction, Sound& hitSound) {
-    Vector2f ballPos = ball.getCenter();       // 공의 현재 위치
-    Vector2f paddlePos = paddle.getCenter();   // 패들의 현재 위치
-    float half = paddle.getSize().y / 2;       // 패들 길이의 절반
-    bool crossed = false;                      // 공이 패들 앞면에 도착했는지
+    Vector2f ballPos = ball.getCenter();       // Current ball position
+    Vector2f paddlePos = paddle.getCenter();   // Current paddle position
+    float half = paddle.getSize().y / 2;       // Half the paddle length
+    bool crossed = false;                      // Track whether the ball reached the front of the paddle.
 
-    // 공과 패들의 너비가 각각 12라서 중심끼리 12픽셀 떨어지면 닿는다.
+    // This collision check uses a horizontal distance of 12 pixels between centers.
     float face = paddlePos.x + direction * 12;
 
     if (direction == 1 && oldX >= face && ballPos.x <= face) {
-        crossed = true;                        // 공이 왼쪽 패들 앞면을 지났다.
+        crossed = true;                        // The ball reached the left paddle's contact line.
     }
-
     if (direction == -1 && oldX <= face && ballPos.x >= face) {
-        crossed = true;                        // 공이 오른쪽 패들 앞면을 지났다.
+        crossed = true;                        // The ball reached the right paddle's contact line.
     }
-
-    float difference = ballPos.y - paddlePos.y; // 공과 패들 중앙의 높이 차이
+    float difference = ballPos.y - paddlePos.y; // Vertical distance from the paddle center to the ball center
 
     if (crossed && difference >= -half - 6 && difference <= half + 6) {
-        float offset = difference / half;      // 중앙은 0, 위쪽은 음수, 아래쪽은 양수다.
+        float offset = difference / half;      // Zero at the center, negative above, and positive below.
 
-        if (offset < -1) offset = -1;          // 위쪽 끝에서의 반사 각도를 제한한다.
-        if (offset > 1) offset = 1;            // 아래쪽 끝에서의 반사 각도를 제한한다.
+        if (offset < -1) offset = -1;          // Limit the bounce angle at the top end.
+        if (offset > 1) offset = 1;            // Limit the bounce angle at the bottom end.
 
-        ball.setCenter(Vector2f(face, ballPos.y)); // 공을 패들 앞에 놓는다.
-        ball.setVelocity(Vector2f(direction * 0.35f, offset * 0.35f)); // 맞은 위치에 따라 반사한다.
-        hitSound.play();                       // 패들에 맞는 순간 효과음을 낸다.
+        ball.setCenter(Vector2f(face, ballPos.y)); // Place the ball in front of the paddle.
+        ball.setVelocity(Vector2f(direction * 0.35f, offset * 0.35f)); // Set the return angle from the hit position.
+        hitSound.play();                       // Play the sound when the ball hits the paddle.
     }
 }
-
-
-// 아이템 하나의 이동, 획득, 5초 타이머를 처리한다.
+// Move one power-up, check whether it was collected, and update its five-second timer.
 void UpdateItem(PhysicsRectangle& item, PhysicsRectangle& paddle,
     bool& active, int& boostMS, int direction,
     int elapsedMS, Sound& hitSound) {
     if (boostMS > 0) {
-        boostMS = boostMS - elapsedMS;          // 남은 강화 시간을 줄인다.
+        boostMS = boostMS - elapsedMS;          // Subtract the elapsed time from the remaining boost time.
 
         if (boostMS <= 0) {
             boostMS = 0;
-            paddle.setSize(Vector2f(12, NORMAL)); // 5초가 지나면 기본 길이로 돌아온다.
+            paddle.setSize(Vector2f(12, NORMAL)); // Restore the normal paddle length after five seconds.
         }
     }
-
     if (active) {
-        Vector2f pos = item.getCenter();        // 아이템 위치를 읽는다.
-        pos.x = pos.x + direction * 0.08f * elapsedMS; // 자기 쪽 패들을 향해 이동한다.
-        item.setCenter(pos);                    // 새 위치를 적용한다.
+        Vector2f pos = item.getCenter();        // Read the item's position.
+        pos.x = pos.x + direction * 0.08f * elapsedMS; // Move the item toward its player's paddle.
+        item.setCenter(pos);                    // Apply the new position.
 
         Vector2f paddlePos = paddle.getCenter();
         float half = paddle.getSize().y / 2;
 
-        // 아이템의 반쪽 너비는 8, 패들의 반쪽 너비는 6이다.
+        // Allow 8 pixels for the item and 6 for the paddle when checking horizontal contact.
         bool touchX = pos.x >= paddlePos.x - 14 && pos.x <= paddlePos.x + 14;
         bool touchY = pos.y >= paddlePos.y - half - 8 && pos.y <= paddlePos.y + half + 8;
 
         if (touchX && touchY) {
-            active = false;                     // 먹은 아이템을 숨긴다.
-            boostMS = 5000;                     // 강화 시간을 5초로 정한다.
-            paddle.setSize(Vector2f(12, LONG));  // 패들의 길이를 늘린다.
+            active = false;                     // Hide the collected item.
+            boostMS = 5000;                     // Set the boost timer to five seconds.
+            paddle.setSize(Vector2f(12, LONG));  // Make the paddle longer.
 
             if (paddlePos.y < TOP + LONG / 2) {
-                paddlePos.y = TOP + LONG / 2;    // 늘어난 패들의 위쪽 끝을 경기장 안에 둔다.
+                paddlePos.y = TOP + LONG / 2;    // Keep the top of the longer paddle inside the court.
             }
 
             if (paddlePos.y > BOTTOM - LONG / 2) {
-                paddlePos.y = BOTTOM - LONG / 2; // 아래쪽 끝도 경기장 안에 둔다.
+                paddlePos.y = BOTTOM - LONG / 2; // Keep the bottom of the longer paddle inside the court.
             }
 
             paddle.setCenter(paddlePos);
-            hitSound.play();                    // 아이템 획득 소리를 낸다.
+            hitSound.play();                    // Play the pickup sound.
         }
 
         if (pos.x < -8 || pos.x > 808) {
-            active = false;                     // 놓친 아이템이 화면 밖으로 나가면 숨긴다.
+            active = false;                     // Hide a missed item after it leaves the screen.
         }
     }
 }
 
-
-// 선생님이 scoreText를 그리던 과정을 함수로 묶었다.
+// Use the same steps as the class example's scoreText to draw any message.
 void DrawText(RenderWindow& window, Font& font, string words, float x, float y) {
-    Text text;                                  // 글자 객체를 만든다.
-    text.setString(words);                      // 표시할 내용을 넣는다.
-    text.setFont(font);                         // 글꼴을 지정한다.
-    text.setPosition(Vector2f(x, y));           // 글자 위치를 정한다.
-    window.draw(text);                          // 창에 글자를 그린다.
+    Text text;                                  // Create a text object.
+    text.setString(words);                      // Set the message to display.
+    text.setFont(font);                         // Set the font.
+    text.setPosition(Vector2f(x, y));           // Set the text position.
+    window.draw(text);                          // Draw the text in the window.
 }
-
 
 int main() {
-    RenderWindow window(VideoMode(800, 600), "Pong"); // 800 × 600 게임 창을 연다.
-    World world(Vector2f(0, 0));                      // 중력이 없는 물리 세계를 만든다.
+    RenderWindow window(VideoMode(800, 600), "Pong"); // Open an 800-by-600 game window.
+    World world(Vector2f(0, 0));                      // Create a physics world with no gravity.
 
-    int leftScore = 0;                          // 왼쪽 선수 점수
-    int rightScore = 0;                         // 오른쪽 선수 점수
-    bool playing = false;                       // 처음에는 서브를 기다린다.
-    bool gameOver = false;                      // 아직 경기가 끝나지 않았다.
-    bool spaceWasDown = false;                  // Space를 누르고 있을 때 연속 서브를 막는다.
-    int serveDirection = 1;                     // 첫 서브는 오른쪽으로 보낸다.
+    int leftScore = 0;                          // Left player's score
+    int rightScore = 0;                         // Right player's score
+    bool playing = false;                       // Wait for the first serve.
+    bool gameOver = false;                      // The match starts with no winner.
+    bool spaceWasDown = false;                  // Prevent repeated serves while Space is held down.
+    int serveDirection = 1;                     // Send the first serve to the right.
 
+    const int sampleRate = 22050;            // Number of sound samples per second
+    const int count = sampleRate / 10;       // Number of samples for one tenth of a second
+    vector<Int16> samples(count);            // Storage for the sound samples
 
-    // 효과음: 선생님의 balloonpop.ogg 사용 방식
-    SoundBuffer popBuffer;                      // 효과음 파일을 담을 공간
-    if (!popBuffer.loadFromFile("balloonpop.ogg")) {
-        cout << "Could not load balloonpop.ogg" << endl;
-    }
-
-    Sound popSound;                             // 소리를 재생할 객체
-    popSound.setBuffer(popBuffer);              // 불러온 효과음을 연결한다.
-
-
-    // 글꼴
-    Font font;
-    if (!font.loadFromFile("arial.ttf")) {       // 먼저 수업 프로젝트의 글꼴을 찾는다.
-        if (!font.loadFromFile("C:/Windows/Fonts/arial.ttf")) {
-            cout << "Could not load Arial." << endl;
-            return 1;                           // 두 위치 모두에서 글꼴을 찾지 못하면 종료한다.
+    for (int i = 0; i < count; i++) {
+        if ((i / 25) % 2 == 0) {
+            samples[i] = 3000;               // Use a positive value for 25 samples.
+        }
+        else {
+            samples[i] = -3000;              // Use a negative value for the next 25 samples.
         }
     }
 
+    SoundBuffer popBuffer;
+    popBuffer.loadFromSamples(samples.data(), count, 1, sampleRate); // Create a beep from the samples.
 
-    // 패들 두 개
+    Sound popSound;
+    popSound.setBuffer(popBuffer);           // Attach the beep to the sound object for playback.
+
+    // Font
+    Font font;
+    if (!font.loadFromFile("arial.ttf")) {       // Look for the font in the project first.
+        if (!font.loadFromFile("C:/Windows/Fonts/arial.ttf")) {
+            cout << "Could not load Arial." << endl;
+            return 1;                           // Exit if the font cannot be found in either location.
+        }
+    }
+
+    // Paddles
     PhysicsRectangle leftPaddle;
-    SetBox(leftPaddle, 12, NORMAL, 40, 300);     // 왼쪽 패들을 놓는다.
+    SetBox(leftPaddle, 12, NORMAL, 40, 300);     // Position the left paddle.
 
     PhysicsRectangle rightPaddle;
-    SetBox(rightPaddle, 12, NORMAL, 760, 300);   // 오른쪽 패들을 놓는다.
+    SetBox(rightPaddle, 12, NORMAL, 760, 300);   // Position the right paddle.
 
 
-    // 위쪽 벽과 아래쪽 벽
+    // Top and bottom walls
     PhysicsRectangle topWall;
     SetBox(topWall, 800, 4, 400, TOP - 2);
-    topWall.setStatic(true);                    // 공이 맞아도 벽이 움직이지 않는다.
-    world.AddPhysicsBody(topWall);              // 물리 세계에 등록한다.
+    topWall.setStatic(true);                    // Keep the wall in place when the ball hits it.
+    world.AddPhysicsBody(topWall);              // Add the wall to the physics world.
 
     PhysicsRectangle bottomWall;
     SetBox(bottomWall, 800, 4, 400, BOTTOM + 2);
     bottomWall.setStatic(true);
     world.AddPhysicsBody(bottomWall);
 
-
-    // 추가 기능 1: 중앙 장애물
+    // Additional feature 1: center obstacle
     PhysicsRectangle obstacle;
-    SetBox(obstacle, 50, 50, 400, 300);          // 경기장 중앙에 정사각형을 놓는다.
-    obstacle.setStatic(true);                   // 장애물을 고정한다.
-    world.AddPhysicsBody(obstacle);             // 공이 장애물에 맞으면 반사된다.
+    SetBox(obstacle, 50, 50, 400, 300);          // Place a square in the center of the court.
+    obstacle.setStatic(true);                   // Keep the obstacle in place.
+    world.AddPhysicsBody(obstacle);             // Let the ball bounce off the obstacle.
 
-
-    // 공
+    // Ball
     PhysicsRectangle ball;
-    SetBox(ball, 10, 10, 400, 210);             // 장애물보다 위에서 서브한다.
-    ball.setVelocity(Vector2f(0, 0));           // 서브 전에는 멈춰 있다.
+    SetBox(ball, 10, 10, 400, 210);             // Start each serve above the obstacle.
+    ball.setVelocity(Vector2f(0, 0));           // Keep the ball still until the serve.
     world.AddPhysicsBody(ball);
 
-    // 선생님의 balloon.onCollision처럼 충돌 순간에 효과음을 재생한다.
+    // Play a sound on collision, as in the class example's balloon.onCollision handler.
     ball.onCollision = [&topWall, &bottomWall, &obstacle, &popSound]
     (PhysicsBodyCollisionResult result) {
         if (result.object2 == topWall ||
@@ -217,47 +211,44 @@ int main() {
         }
         };
 
-
-    // 추가 기능 2: 양쪽으로 이동하는 패들 강화 아이템
+    // Additional feature 2: paddle power-ups that move toward opposite sides
     PhysicsRectangle leftItem;
     SetBox(leftItem, 15, 15, 360, 200);
 
     PhysicsRectangle rightItem;
     SetBox(rightItem, 15, 15, 440, 400);
 
-    bool leftActive = false;                    // 처음에는 왼쪽 아이템을 숨긴다.
-    bool rightActive = false;                   // 처음에는 오른쪽 아이템을 숨긴다.
-    int leftBoostMS = 0;                        // 왼쪽 패들의 남은 강화 시간
-    int rightBoostMS = 0;                       // 오른쪽 패들의 남은 강화 시간
-    int spawnMS = 0;                            // 아이템이 나온 뒤 흐른 시간
-    int spawnDelay = 2000;                      // 첫 아이템은 랠리 시작 2초 뒤에 나온다.
-    bool alternate = false;                     // 다음 아이템의 높이를 번갈아 바꾼다.
+    bool leftActive = false;                    // Hide the left item at the start.
+    bool rightActive = false;                   // Hide the right item at the start.
+    int leftBoostMS = 0;                        // Remaining boost time for the left paddle
+    int rightBoostMS = 0;                       // Remaining boost time for the right paddle
+    int spawnMS = 0;                            // Rally time accumulated toward the next pair of items
+    int spawnDelay = 2000;                      // Spawn the first pair after two seconds of play.
+    bool alternate = false;                     // Alternate the item heights with each new pair.
 
-
-    // 시간 측정: 선생님의 Clock, lastTime, deltaTime 방식
+    // Track elapsed time using Clock, lastTime, and deltaTime as in the class example.
     Clock clock;
     Time lastTime = clock.getElapsedTime();
 
     while (window.isOpen()) {
-        Event event;                            // 창의 X 버튼 입력을 받는다.
+        Event event;                            // Store window events, including a click on the close button.
         while (window.pollEvent(event)) {
             if (event.type == Event::Closed) {
                 window.close();
             }
         }
 
-        if (!window.isOpen()) break;            // 닫힌 창에는 더 그리지 않는다.
+        if (!window.isOpen()) break;            // Stop before drawing to a closed window.
 
         Time currentTime = clock.getElapsedTime();
         Time deltaTime = currentTime - lastTime;
-        int deltaMS = deltaTime.asMilliseconds(); // 지난 시간을 밀리초로 바꾼다.
+        int deltaMS = deltaTime.asMilliseconds(); // Convert the elapsed time to milliseconds.
 
-        if (deltaMS > 9) {                       // 약 10밀리초마다 갱신한다.
+        if (deltaMS > 9) {                       // Update after at least 10 milliseconds have passed.
             lastTime = currentTime;
-            if (deltaMS > 20) deltaMS = 20;     // 잠깐 멈춘 뒤 공이 한꺼번에 멀리 가지 않게 한다.
+            if (deltaMS > 20) deltaMS = 20;     // Keep the ball from jumping too far after a delay.
 
-
-            // 1. 패들 이동과 서브
+            //Move the paddles and serve.
             if (!gameOver) {
                 MovePaddle(leftPaddle, deltaMS, Keyboard::W, Keyboard::S);
                 MovePaddle(rightPaddle, deltaMS, Keyboard::Up, Keyboard::Down);
@@ -267,27 +258,25 @@ int main() {
 
             if (spaceDown && !spaceWasDown && !playing && !gameOver) {
                 ball.setVelocity(Vector2f(serveDirection * 0.35f, 0.15f));
-                playing = true;                 // Space를 한 번 누르면 랠리를 시작한다.
+                playing = true;                 // Start the rally with one press of Space.
             }
 
-            spaceWasDown = spaceDown;            // 이번 키 상태를 다음 검사에 사용한다.
+            spaceWasDown = spaceDown;            // Remember the key state for the next update.
 
-
-            // 2. 공 이동과 충돌
+            //Move the ball and handle collisions.
             if (playing) {
-                float oldX = ball.getCenter().x; // 이동 전 공의 위치를 기억한다.
-                world.UpdatePhysics(deltaMS);    // 공을 움직이고 벽·장애물 충돌을 계산한다.
+                float oldX = ball.getCenter().x; // Save the ball's horizontal position before it moves.
+                world.UpdatePhysics(deltaMS);    // Move the ball and handle wall and obstacle collisions.
 
-                HitPaddle(ball, leftPaddle, oldX, 1, popSound);   // 왼쪽 패들은 오른쪽으로 받아친다.
-                HitPaddle(ball, rightPaddle, oldX, -1, popSound); // 오른쪽 패들은 왼쪽으로 받아친다.
+                HitPaddle(ball, leftPaddle, oldX, 1, popSound);   // The left paddle returns the ball to the right.
+                HitPaddle(ball, rightPaddle, oldX, -1, popSound); // The right paddle returns the ball to the left.
 
-
-                // 3. 아이템 두 개 생성
+                //Spawn a pair of items.
                 spawnMS = spawnMS + deltaMS;
 
                 if (spawnMS >= spawnDelay) {
                     spawnMS = 0;
-                    spawnDelay = 9000;           // 첫 생성 이후에는 9초마다 한 쌍이 나온다.
+                    spawnDelay = 9000;           // After the first pair, spawn a new pair every nine seconds of play.
 
                     if (alternate) {
                         leftItem.setCenter(Vector2f(360, 200));
@@ -298,59 +287,58 @@ int main() {
                         rightItem.setCenter(Vector2f(440, 200));
                     }
 
-                    alternate = !alternate;     // 다음번에는 두 높이를 바꾼다.
-                    leftActive = true;          // 두 아이템을 동시에 나타나게 한다.
+                    alternate = !alternate;     // Swap the two heights for the next pair.
+                    leftActive = true;          // Make both items appear at the same time.
                     rightActive = true;
                 }
 
                 UpdateItem(leftItem, leftPaddle, leftActive, leftBoostMS,
-                    -1, deltaMS, popSound); // 왼쪽 아이템은 왼쪽으로 이동한다.
+                    -1, deltaMS, popSound); // Move the left item toward the left paddle.
 
                 UpdateItem(rightItem, rightPaddle, rightActive, rightBoostMS,
-                    1, deltaMS, popSound);  // 오른쪽 아이템은 오른쪽으로 이동한다.
+                    1, deltaMS, popSound);  // Move the right item toward the right paddle.
 
 
-                // 4. 득점과 경기 종료
+                //Update the score and check for the end of the match.
                 float x = ball.getCenter().x;
 
-                if (x < -6 || x > 806) {         // 너비 12인 공이 화면을 완전히 벗어났다.
+                if (x < -6 || x > 806) {         // Count a point once the ball is fully outside the window.
                     if (x < 0) {
-                        rightScore = rightScore + 1; // 왼쪽이 놓치면 오른쪽 득점
+                        rightScore = rightScore + 1; // The right player scores when the left player misses.
                         serveDirection = -1;
                     }
                     else {
-                        leftScore = leftScore + 1;   // 오른쪽이 놓치면 왼쪽 득점
+                        leftScore = leftScore + 1;   // The left player scores when the right player misses.
                         serveDirection = 1;
                     }
 
-                    popSound.play();             // 득점 효과음
-                    playing = false;             // 랠리를 끝낸다.
+                    popSound.play();             // Play the scoring sound.
+                    playing = false;             // End the rally.
                     ball.setVelocity(Vector2f(0, 0));
                     ball.setCenter(Vector2f(400, 210));
 
                     if (leftScore == 11 || rightScore == 11) {
-                        gameOver = true;         // 먼저 11점을 얻으면 경기가 끝난다.
+                        gameOver = true;         // The first player to reach 11 points wins.
                     }
                 }
             }
 
-
-            // 5. 화면 그리기
-            window.clear();                      // 검은 배경으로 이전 화면을 지운다.
+            //Draw the game screen.
+            window.clear();                      // Clear the previous frame with a black background.
             window.draw(topWall);
             window.draw(bottomWall);
             window.draw(obstacle);
             window.draw(leftPaddle);
             window.draw(rightPaddle);
 
-            if (!gameOver) window.draw(ball);    // 경기가 끝나기 전까지 공을 그린다.
+            if (!gameOver) window.draw(ball);    // Draw the ball until the match ends.
             if (leftActive) window.draw(leftItem);
             if (rightActive) window.draw(rightItem);
 
             string scoreText = to_string(leftScore) + "  /  " + to_string(rightScore);
-            DrawText(window, font, scoreText, 345, 10);        // 위쪽에 점수를 표시한다.
-            DrawText(window, font, "P1: W / S", 25, 545);     // 왼쪽 조작 키
-            DrawText(window, font, "P2: Up / Down", 555, 545); // 오른쪽 조작 키
+            DrawText(window, font, scoreText, 345, 10);        // Display the score at the top.
+            DrawText(window, font, "P1: W / S", 25, 545);     // Show the left player's controls.
+            DrawText(window, font, "P2: Up / Down", 555, 545); // Show the right player's controls.
 
             if (gameOver && leftScore == 11) {
                 DrawText(window, font, "Player 1 wins!", 300, 380);
@@ -362,9 +350,9 @@ int main() {
                 DrawText(window, font, "Press Space to serve", 255, 380);
             }
 
-            window.display();                    // 완성된 화면을 보여 준다.
+            window.display();                    // Show the completed frame.
         }
     }
 
-    return 0;                                    // 프로그램 정상 종료
+    return 0;                                    // Exit the program normally.
 }
